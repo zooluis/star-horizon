@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: gap: https://ssl.gstatic.com 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src *; img-src 'self' data: content:;">
+    <meta name="format-detection" content="telephone=no">
+    <title>星之地平线 - 幻境神话冒险</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        /* ===== 登录门面（auth gate）===== */
+        #auth-gate {
+            position: fixed; inset: 0; z-index: 3000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: linear-gradient(180deg, #1a1a2e 0%, #16213e 60%, #0f3460 100%);
+            padding: 24px; gap: 18px;
+        }
+        #auth-gate .auth-logo { font-size: 54px; }
+        #auth-gate .auth-title {
+            font-size: 30px; font-weight: 900; letter-spacing: 2px;
+            background: linear-gradient(135deg, #a8e6ff, #6c5ce7, #9b59b6);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+        }
+        #auth-gate .auth-sub { font-size: 13px; color: #a0a0b0; letter-spacing: 1px; }
+        #auth-gate .auth-buttons { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 300px; margin-top: 10px; }
+        .auth-btn {
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+            padding: 13px 16px; border-radius: 12px; border: 1px solid #2d3a5c;
+            background: #16213e; color: #eee; font-size: 15px; font-weight: 700; cursor: pointer;
+            transition: transform .15s;
+        }
+        .auth-btn:active { transform: scale(.96); }
+        .auth-btn:disabled { opacity: .5; }
+        .auth-btn.auth-guest { background: linear-gradient(135deg, #6c5ce7, #5548c8); border: none; }
+        .auth-btn .auth-provider-icon { font-size: 18px; }
+        #auth-error {
+            display: none; width: 100%; max-width: 300px; text-align: center;
+            font-size: 12px; color: #ff8a80; line-height: 1.6;
+        }
+        #auth-gate .auth-hint { font-size: 11px; color: #707080; max-width: 300px; text-align: center; line-height: 1.6; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <!-- 登录门面：Google / Facebook + 游客 -->
+        <div id="auth-gate">
+            <div class="auth-logo">⚔️</div>
+            <div class="auth-title">星之地平线</div>
+            <div class="auth-sub">选择账号登录，或以游客身份进入</div>
+            <div class="auth-buttons">
+                <button class="auth-btn" data-auth-provider="google">
+                    <span class="auth-provider-icon">🟢</span> Google 账号登录
+                </button>
+                <button class="auth-btn" data-auth-provider="facebook">
+                    <span class="auth-provider-icon">🔵</span> Facebook 登录
+                </button>
+                <button class="auth-btn auth-guest" data-auth-provider="guest">
+                    游客进入（离线存档）
+                </button>
+            </div>
+            <div id="auth-error"></div>
+            <div class="auth-hint">Google / Facebook 登录需接入身份后端后开放；当前可先以游客身份游玩。</div>
+        </div>
+
+        <!-- 启动画面 -->
+        <div id="splash-screen" class="screen active">
+            <div class="splash-content">
+                <h1 class="game-title">星之地平线</h1>
+                <p class="game-subtitle">大灾难 · 幻境神话 · 冒险者集结</p>
+                <div class="splash-buttons">
+                    <button id="btn-new-game" class="btn btn-primary">开始新游戏</button>
+                    <button id="btn-continue" class="btn btn-secondary">继续游戏</button>
+                </div>
+                <div class="splash-footer">v3.6.1 | 挂机RPG · 元素属性攻击 · 装备栏强化 · 金币永久强化 · 公会属性建设 · 全员一起战斗 · 存档加固 · 多妻多子 · 大家庭世代 · 公会·商店·商城·拍卖行·家族·世界BOSS · 取材自《记录的地平线》</div>
+            </div>
+        </div>
+
+        <!-- 职业选择画面 -->
+        <div id="class-select-screen" class="screen">
+            <h2 class="screen-title">选择战斗职业（幻境神话十二职业）</h2>
+            <div class="class-grid" id="battle-class-grid"></div>
+            <h2 class="screen-title" style="margin-top:20px;">选择生活职业（副职业）</h2>
+            <div class="class-grid" id="life-class-grid"></div>
+            <button id="btn-confirm-class" class="btn btn-primary btn-large" disabled>确认选择</button>
+        </div>
+
+        <!-- 游戏主界面 -->
+        <div id="game-screen" class="screen">
+            <!-- 顶部状态栏 -->
+            <div id="top-bar">
+                <div class="player-info">
+                    <div class="player-avatar" id="player-avatar">⚔️</div>
+                    <div class="player-stats">
+                        <div class="stat-row">
+                            <span class="player-name" id="player-name">冒险者</span>
+                            <span class="player-level">Lv.<span id="battle-level">1</span></span>
+                        </div>
+                        <div class="bar-container">
+                            <div class="bar hp-bar"><div class="bar-fill" id="hp-fill"></div><span class="bar-text" id="hp-text">100/100</span></div>
+                        </div>
+                        <div class="bar-container">
+                            <div class="bar mp-bar"><div class="bar-fill" id="mp-fill"></div><span class="bar-text" id="mp-text">50/50</span></div>
+                        </div>
+                        <div class="bar-container">
+                            <div class="bar exp-bar"><div class="bar-fill" id="exp-fill"></div><span class="bar-text" id="exp-text">0/100</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="top-right">
+                    <div class="gold-display">💰 <span id="gold">0</span></div>
+                    <div class="life-level">生活Lv.<span id="life-level">1</span></div>
+                </div>
+            </div>
+
+            <!-- 挂机控制条 -->
+            <div id="idlebar" class="idlebar">
+                <div class="idle-info">
+                    <span class="idle-state" id="idle-state">⚪ 未挂机</span>
+                    <span class="idle-stat" id="idle-stat">击杀 0 · 采集 0 · 事件 0 · 00:00</span>
+                </div>
+                <button id="btn-idle" class="btn btn-idle">▶️ 开始挂机</button>
+            </div>
+
+            <!-- 模式切换标签（v2.5.0：伴侣/育儿独立） -->
+            <div id="mode-tabs">
+                <button class="mode-tab active" data-mode="battle">⚔️战斗</button>
+                <button class="mode-tab" data-mode="life">🌿生活</button>
+                <button class="mode-tab" data-mode="bag">🎒背包</button>
+                <button class="mode-tab" data-mode="guild">🏰公会</button>
+                <button class="mode-tab" data-mode="mall">🎁商城</button>
+                <button class="mode-tab" data-mode="partner">💑伴侣</button>
+                <button class="mode-tab" data-mode="child">👶育儿</button>
+                <button class="mode-tab" data-mode="family">🔨制作人</button>
+                <button class="mode-tab" data-mode="boss">🌍世界BOSS</button>
+                <button class="mode-tab" data-mode="menu">⚙️菜单</button>
+            </div>
+
+            <!-- 随机事件横幅 -->
+            <div id="event-banner" class="event-banner" style="display:none"></div>
+
+            <!-- v3.0.0 浮动窗口（可开可关的视窗） -->
+            <div id="float-window" class="float-window" style="display:none">
+                <div class="float-window-header">
+                    <span id="float-window-title">🏠 家族</span>
+                    <button class="float-window-close" onclick="Game.closeWindow()">✕</button>
+                </div>
+                <div class="float-window-body" id="float-window-body"></div>
+            </div>
+
+            <!-- 战斗模式面板 -->
+            <div id="battle-panel" class="panel active">
+                <div class="zone-select" id="zone-select"></div>
+                <div class="battle-area">
+                    <div class="enemy-area" id="enemy-area">
+                        <div class="enemy-sprite" id="enemy-sprite">🌱</div>
+                        <div class="enemy-info">
+                            <div class="enemy-name" id="enemy-name">食人草</div>
+                            <div class="bar-container small">
+                                <div class="bar hp-bar enemy-hp"><div class="bar-fill" id="enemy-hp-fill"></div></div>
+                            </div>
+                            <div class="enemy-level" id="enemy-level">Lv.1</div>
+                        </div>
+                    </div>
+                    <div class="battle-log" id="battle-log"></div>
+                </div>
+                <div class="skill-bar" id="skill-bar"></div>
+                <div class="battle-actions">
+                    <button id="btn-attack" class="btn btn-action">普通攻击</button>
+                    <button id="btn-flee" class="btn btn-action">逃跑</button>
+                    <button id="btn-next-enemy" class="btn btn-action">换敌人</button>
+                </div>
+            </div>
+
+            <!-- 生活模式面板 -->
+            <div id="life-panel" class="panel">
+                <div class="life-area">
+                    <div class="life-scene" id="life-scene">
+                        <div class="life-scene-icon" id="life-scene-icon">⛏️</div>
+                        <div class="life-scene-name" id="life-scene-name">矿洞</div>
+                    </div>
+                    <div class="life-progress">
+                        <div class="bar-container">
+                            <div class="bar life-bar"><div class="bar-fill" id="life-progress-fill"></div></div>
+                        </div>
+                        <div class="life-status" id="life-status">准备就绪</div>
+                    </div>
+                    <div class="life-log" id="life-log"></div>
+                </div>
+                <div class="life-actions">
+                    <button id="btn-gather" class="btn btn-action btn-large">开始采集</button>
+                    <button id="btn-craft" class="btn btn-action btn-large">制造物品</button>
+                </div>
+                <div class="life-skills" id="life-skills"></div>
+            </div>
+
+            <!-- 背包面板 -->
+            <div id="bag-panel" class="panel">
+                <div class="bag-tabs">
+                    <button class="bag-tab active" data-bag="all">全部</button>
+                    <button class="bag-tab" data-bag="material">材料</button>
+                    <button class="bag-tab" data-bag="consumable">消耗品</button>
+                    <button class="bag-tab" data-bag="equipment">装备</button>
+                </div>
+                <div class="bag-grid" id="bag-grid"></div>
+                <div class="bag-detail" id="bag-detail">
+                    <p class="empty-hint">点击物品查看详情</p>
+                </div>
+            </div>
+
+            <!-- 公会面板（独立标签） -->
+            <div id="guild-panel" class="panel">
+                <div class="menu-content" id="guild-content"></div>
+            </div>
+
+            <!-- 商城面板（独立标签） -->
+            <div id="mall-panel" class="panel">
+                <div class="menu-content" id="mall-content"></div>
+            </div>
+
+            <!-- 伴侣面板（v2.5.0 独立标签） -->
+            <div id="partner-panel" class="panel">
+                <div class="menu-content" id="partner-content"></div>
+            </div>
+
+            <!-- 育儿面板（v2.5.0 独立标签） -->
+            <div id="child-panel" class="panel">
+                <div class="menu-content" id="child-content"></div>
+            </div>
+
+            <!-- 制作人工坊面板（v3.7.1 独立标签，内容走浮动窗口） -->
+            <div id="family-panel" class="panel">
+            </div>
+            <div id="boss-panel" class="panel">
+            </div>
+
+            <!-- 菜单面板 -->
+            <div id="menu-panel" class="panel">
+                <div class="menu-list">
+                    <div class="menu-item" data-menu="family">
+                        <span class="menu-icon">🏠</span>
+                        <span class="menu-text">家族</span>
+                    </div>
+                    <div class="menu-item" data-menu="stats">
+                        <span class="menu-icon">📊</span>
+                        <span class="menu-text">角色属性</span>
+                    </div>
+                    <div class="menu-item" data-menu="skills">
+                        <span class="menu-icon">✨</span>
+                        <span class="menu-text">技能列表</span>
+                    </div>
+                    <div class="menu-item" data-menu="class">
+                        <span class="menu-icon">🔄</span>
+                        <span class="menu-text">职业信息</span>
+                    </div>
+                    <div class="menu-item" data-menu="shop">
+                        <span class="menu-icon">🏪</span>
+                        <span class="menu-text">商人商店</span>
+                    </div>
+                    <div class="menu-item" data-menu="auction">
+                        <span class="menu-icon">🛒</span>
+                        <span class="menu-text">拍卖行</span>
+                    </div>
+                    <div class="menu-item" data-menu="save">
+                        <span class="menu-icon">💾</span>
+                        <span class="menu-text">保存游戏</span>
+                    </div>
+                    <div class="menu-item" data-menu="sound">
+                        <span class="menu-icon">🔊</span>
+                        <span class="menu-text">音效设置</span>
+                    </div>
+                    <div class="menu-item" data-menu="about">
+                        <span class="menu-icon">ℹ️</span>
+                        <span class="menu-text">关于游戏</span>
+                    </div>
+                </div>
+                <div id="menu-content" class="menu-content"></div>
+            </div>
+        </div>
+
+        <!-- 弹窗 -->
+        <div id="modal-overlay" class="modal-overlay">
+            <div class="modal" id="modal">
+                <div class="modal-header">
+                    <span id="modal-title">提示</span>
+                    <button id="modal-close" class="modal-close">×</button>
+                </div>
+                <div class="modal-body" id="modal-body"></div>
+                <div class="modal-footer" id="modal-footer"></div>
+            </div>
+        </div>
+
+        <!-- Toast提示 -->
+        <div id="toast-container"></div>
+    </div>
+
+    <script src="js/data.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/auth.js"></script>
+    <script src="js/sfx.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/optimize.js"></script>
+    <script src="js/ai-narrator.js"></script>
+</body>
+</html>
