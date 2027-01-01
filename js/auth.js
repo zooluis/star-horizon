@@ -1,15 +1,14 @@
 /* ============================================================
- * 星之地平线 - 网页端登录门面 v2.0
+ * 星之地平线 - 网页端登录门面 v2.1
  * 登录方式：邮箱 + 验证码；首次验证通过后设置昵称与密码。
  *
  * 重要：纯静态站点（GitHub Pages）无法安全保存账号、也无法真正
- * 发送邮件验证码。真实账号体系必须接入身份后端（Supabase / Firebase），
+ * 发送邮件验证码。真实账号体系必须接入身份后端（Supabase），
  * 由后端完成发码、校验、建档与密码核验。
  *
  * 本文件按 provider-agnostic 方式实现：
  *   - local    ：本机离线演示，验证码直接显示在页面上，账号存浏览器本地（明文，仅演示）。
- *   - supabase ：预留适配器，填入 js/config.js 的 Supabase 配置后接入。
- *   - firebase ：预留适配器，未接入。
+ *   - supabase ：Supabase Auth（邮箱验证码 OTP + 邮箱密码，昵称存用户元数据）。
  * 游戏侧只通过 window.Auth.currentUser 与自定义事件 'auth:ready' 读取身份，
  * 后端切换时无需改动游戏代码。
  * ============================================================ */
@@ -56,6 +55,7 @@
 
     // ---------- 适配器：本地离线演示 ----------
     var localAdapter = {
+        name: 'local',
         sendCode: function (email) {
             var code = randomCode();
             var codes = loadCodes();
@@ -86,30 +86,87 @@
                 return Promise.reject({ code: 'BAD_LOGIN', message: '邮箱或密码不正确' });
             }
             return Promise.resolve(makeUser({ email: email, name: acc.name, id: email }));
+        },
+        // 本地模式无云端会话，直接返回 null
+        restoreSession: function () { return Promise.resolve(null); }
+    };
+
+    // ---------- 适配器：Supabase Auth ----------
+    var sb = null;
+    function getSb() {
+        if (sb) return sb;
+        if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !global.supabase) return null;
+        sb = global.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { persistSession: true });
+        return sb;
+    }
+
+    function sbMeta(u) {
+        return (u && u.user_metadata && u.user_metadata.nickname) || '';
+    }
+    function sbUser(u) {
+        return makeUser({ email: u.email, name: sbMeta(u), id: u.id });
+    }
+
+    var supabaseAdapter = {
+        name: 'supabase',
+        sendCode: function (email) {
+            var c = getSb();
+            if (!c) return Promise.reject({ code: 'NOT_CONFIGURED', message: 'Supabase 尚未配置：请在 js/config.js 填写项目 URL 与 anon Key。' });
+            return c.auth.signInWithOtp({ email: email }).then(function (res) {
+                if (res.error) throw res.error;
+                return {};
+            });
+        },
+        verifyCode: function (email, code) {
+            var c = getSb();
+            if (!c) return Promise.reject({ code: 'NOT_CONFIGURED', message: 'Supabase 尚未配置。' });
+            return c.auth.verifyOtp({ email: email, token: code, type: 'email' }).then(function (res) {
+                if (res.error) throw res.error;
+                var u = res.data && res.data.user;
+                return { exists: !!u, name: sbMeta(u), email: email };
+            });
+        },
+        register: function (email, code, password, nickname) {
+            var c = getSb();
+            if (!c) return Promise.reject({ code: 'NOT_CONFIGURED', message: 'Supabase 尚未配置。' });
+            return c.auth.verifyOtp({ email: email, token: code, type: 'email' }).then(function (res) {
+                if (res.error) throw res.error;
+                return c.auth.updateUser({ password: password, data: { nickname: nickname } });
+            }).then(function (res) {
+                if (res.error) throw res.error;
+                return c.auth.getUser();
+            }).then(function (res) {
+                if (res.error) throw res.error;
+                return makeUser({ email: email, name: nickname, id: res.data.user.id });
+            });
+        },
+        passwordLogin: function (email, password) {
+            var c = getSb();
+            if (!c) return Promise.reject({ code: 'NOT_CONFIGURED', message: 'Supabase 尚未配置。' });
+            return c.auth.signInWithPassword({ email: email, password: password }).then(function (res) {
+                if (res.error) throw res.error;
+                return sbUser(res.data.user);
+            });
+        },
+        restoreSession: function () {
+            var c = getSb();
+            if (!c) return Promise.resolve(null);
+            return c.auth.getSession().then(function (res) {
+                var session = res.data && res.data.session;
+                return session && session.user ? sbUser(session.user) : null;
+            }).catch(function () { return null; });
         }
     };
 
-    // ---------- 适配器：未接入后端占位 ----------
-    function notConfigured(name) {
-        return {
-            sendCode: function () { return Promise.reject({ code: 'NOT_CONFIGURED', message: name + ' 身份后端尚未接入，请先在 js/config.js 填写项目配置。' }); },
-            verifyCode: function () { return Promise.reject({ code: 'NOT_CONFIGURED', message: name + ' 身份后端尚未接入。' }); },
-            register: function () { return Promise.reject({ code: 'NOT_CONFIGURED', message: name + ' 身份后端尚未接入。' }); },
-            passwordLogin: function () { return Promise.reject({ code: 'NOT_CONFIGURED', message: name + ' 身份后端尚未接入。' }); }
-        };
-    }
-
-    var adapters = {
-        local: localAdapter,
-        supabase: notConfigured('Supabase'),
-        firebase: notConfigured('Firebase')
-    };
-    var adapter = adapters[provider] || localAdapter;
+    // 适配器选择：provider=supabase 且密钥齐全才走 Supabase，否则回退本地演示
+    var adapter = (provider === 'supabase' && cfg.supabaseUrl && cfg.supabaseAnonKey)
+        ? supabaseAdapter
+        : localAdapter;
 
     // ---------- 状态 ----------
     var Auth = {
         currentUser: null,
-        provider: provider
+        provider: adapter.name
     };
 
     function loadStored() {
@@ -126,7 +183,6 @@
         try {
             document.dispatchEvent(new CustomEvent('auth:ready', { detail: Auth.currentUser }));
         } catch (e) { }
-        // 若玩家对象已初始化，把昵称写入游戏
         if (typeof Game !== 'undefined' && Game && Game.state && Game.state.player) {
             Game.state.player.name = Auth.currentUser.name;
             if (typeof Game.showToast === 'function') Game.showToast('已以 ' + Auth.currentUser.name + ' 的身份进入');
@@ -250,18 +306,24 @@
     }
 
     function boot() {
-        var stored = loadStored();
-        if (stored && !stored.guest) {
-            Auth.currentUser = stored;
-            var gate = $('auth-gate');
-            if (gate) gate.style.display = 'none';
-            notifyGame();
-            return;
-        }
-        bind();
+        // 先尝试恢复 Supabase 云端会话；没有再回退本地存储身份
+        adapter.restoreSession().then(function (user) {
+            if (user) { enter(user); return; }
+            var stored = loadStored();
+            if (stored && !stored.guest) {
+                Auth.currentUser = stored;
+                var gate = $('auth-gate');
+                if (gate) gate.style.display = 'none';
+                notifyGame();
+                return;
+            }
+            bind();
+        });
     }
 
     Auth.signOut = function () {
+        var c = adapter.name === 'supabase' ? getSb() : null;
+        if (c && c.auth) c.auth.signOut();
         try { localStorage.removeItem(AUTH_KEY); } catch (e) { }
         Auth.currentUser = null;
         var gate = $('auth-gate');
