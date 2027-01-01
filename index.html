@@ -22,44 +22,66 @@
             -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
         }
         #auth-gate .auth-sub { font-size: 13px; color: #a0a0b0; letter-spacing: 1px; }
-        #auth-gate .auth-buttons { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 300px; margin-top: 10px; }
+        #auth-form { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 300px; margin-top: 10px; }
+        .auth-field { display: flex; gap: 8px; }
+        .auth-field input {
+            flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px;
+            border: 1px solid #2d3a5c; background: #0f1729; color: #eee; font-size: 15px; outline: none;
+        }
+        .auth-field input::placeholder { color: #6c7288; }
+        .auth-code-btn {
+            flex: 0 0 auto; padding: 12px 14px; border-radius: 12px; border: 1px solid #2d3a5c;
+            background: #16213e; color: #a8e6ff; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+        }
+        .auth-code-btn:disabled { opacity: .5; }
         .auth-btn {
             display: flex; align-items: center; justify-content: center; gap: 10px;
             padding: 13px 16px; border-radius: 12px; border: 1px solid #2d3a5c;
-            background: #16213e; color: #eee; font-size: 15px; font-weight: 700; cursor: pointer;
+            background: linear-gradient(135deg, #6c5ce7, #5548c8); color: #eee; font-size: 15px; font-weight: 700; cursor: pointer;
             transition: transform .15s;
         }
         .auth-btn:active { transform: scale(.96); }
-        .auth-btn:disabled { opacity: .5; }
-        .auth-btn.auth-guest { background: linear-gradient(135deg, #6c5ce7, #5548c8); border: none; }
-        .auth-btn .auth-provider-icon { font-size: 18px; }
+        .auth-btn.auth-guest-link { background: transparent; border: 1px dashed #2d3a5c; color: #a0a0b0; font-size: 13px; font-weight: 500; }
         #auth-error {
             display: none; width: 100%; max-width: 300px; text-align: center;
             font-size: 12px; color: #ff8a80; line-height: 1.6;
         }
+        #auth-code-hint { display: none; width: 100%; max-width: 300px; text-align: center; font-size: 12px; color: #a8e6ff; line-height: 1.6; }
         #auth-gate .auth-hint { font-size: 11px; color: #707080; max-width: 300px; text-align: center; line-height: 1.6; }
     </style>
 </head>
 <body>
     <div id="app">
-        <!-- 登录门面：Google / Facebook + 游客 -->
+        <!-- 登录门面：邮箱验证码登录，首次进入设置昵称与密码 -->
         <div id="auth-gate">
             <div class="auth-logo">⚔️</div>
             <div class="auth-title">星之地平线</div>
-            <div class="auth-sub">选择账号登录，或以游客身份进入</div>
-            <div class="auth-buttons">
-                <button class="auth-btn" data-auth-provider="google">
-                    <span class="auth-provider-icon">🟢</span> Google 账号登录
-                </button>
-                <button class="auth-btn" data-auth-provider="facebook">
-                    <span class="auth-provider-icon">🔵</span> Facebook 登录
-                </button>
-                <button class="auth-btn auth-guest" data-auth-provider="guest">
-                    游客进入（离线存档）
-                </button>
-            </div>
+            <div class="auth-sub">邮箱验证码登录，首次进入设置昵称与密码</div>
+            <form id="auth-form" novalidate>
+                <div class="auth-field">
+                    <input type="email" id="auth-email" placeholder="电子邮箱" autocomplete="email">
+                </div>
+                <div class="auth-field">
+                    <input type="text" id="auth-code" placeholder="6 位验证码" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+                    <button type="button" id="auth-send-code" class="auth-code-btn">发送验证码</button>
+                </div>
+                <div id="auth-register" style="display:none">
+                    <div class="auth-field" style="margin-top:12px">
+                        <input type="text" id="auth-nickname" placeholder="昵称（1–12 字）" maxlength="12">
+                    </div>
+                    <div class="auth-field" style="margin-top:12px">
+                        <input type="password" id="auth-password" placeholder="设置密码（至少 6 位）" autocomplete="new-password">
+                    </div>
+                    <div class="auth-field" style="margin-top:12px">
+                        <input type="password" id="auth-password2" placeholder="确认密码" autocomplete="new-password">
+                    </div>
+                </div>
+                <button type="submit" id="auth-submit" class="auth-btn">登录 / 进入</button>
+                <button type="button" id="auth-guest" class="auth-btn auth-guest-link">游客进入（离线存档）</button>
+            </form>
+            <div id="auth-code-hint"></div>
             <div id="auth-error"></div>
-            <div class="auth-hint">Google / Facebook 登录需接入身份后端后开放；当前可先以游客身份游玩。</div>
+            <div class="auth-hint">真实邮箱验证码与账号需接入身份后端后开放；当前为本地离线演示。</div>
         </div>
 
         <!-- 启动画面 -->
