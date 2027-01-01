@@ -1,15 +1,15 @@
 /* ============================================================
  * 星之地平线 - 网页端登录门面（预留框架 v1.0）
- * 作用：在进入游戏前提供 Google / Facebook / Apple 登录入口 + 游客进入。
+ * 作用：在进入游戏前提供 Google / Facebook 登录入口 + 游客进入。
  *
  * 重要：纯静态站点（GitHub Pages）无法安全持有第三方 Secret，
  * 也无法在前端完成令牌交换与校验。真正的社交登录必须接入一个
  * 身份后端（Firebase Auth / Supabase / Auth0 任选其一），由后端
  * 完成 OAuth 回调、令牌校验与用户建档。
  *
- * 当前实现：未配置后端时，三个按钮以预留形式存在，
- * 点击后给出未配置提示；「游客进入」可直接以本地离线身份继续游戏。
- * 接入真实后端后，把 Auth.providers 中对应的 mockLogin 替换为
+ * 当前实现：未配置后端时，两个按钮以"预留"形式存在，
+ * 点击后给出未配置提示；"游客进入"可直接以本地离线身份继续游戏。
+ * 接入真实后端后，把下面 Auth.providers 中对应的 mockLogin 替换为
  * 真实 SDK / 后端请求即可，游戏侧无需改动。
  * ============================================================ */
 (function (global) {
@@ -21,17 +21,17 @@
     var fb = (typeof window !== 'undefined' && window.FIREBASE_CONFIG) || {};
     var backendReady = !!(fb && fb.apiKey && fb.projectId);
     var config = {
+        // Firebase / Supabase / Auth0 的项目信息留空：未配置状态
         google:   { enabled: backendReady, clientId: '', projectId: fb.projectId || '' },
-        facebook: { enabled: backendReady, appId: '', version: 'v18.0' },
-        apple:    { enabled: backendReady, clientId: '', redirectUri: '' }
+        facebook: { enabled: backendReady, appId: '', version: 'v18.0' }
     };
 
     var Auth = {
+    /** 当前登录用户（游客为本地身份），未进入时为 null */
         currentUser: null,
         providers: {
-            google:   { name: 'Google',   icon: '🟢', login: mockLogin },
-            facebook: { name: 'Facebook', icon: '🔵', login: mockLogin },
-            apple:    { name: 'Apple',   icon: '',   login: mockLogin }
+            google: { name: 'Google', icon: '🟢', login: mockLogin },
+            facebook: { name: 'Facebook', icon: '🔵', login: mockLogin }
         }
     };
 
@@ -53,12 +53,13 @@
             code: 'NOT_CONFIGURED',
             message: config[provider] && config[provider].enabled
                 ? '身份后端尚未完成对接'
-                : provider + ' 登录尚未配置身份后端（Firebase / Supabase / Auth0），请先在 js/config.js 填入项目信息并接入后端回调。'
+                : provider + ' 登录尚未配置身份后端（Firebase / Supabase / Auth0），' +
+                  '请先在 js/auth.js 的 config 中填入项目信息并接入后端回调。'
         });
     }
 
     function buildUser(provider, profile) {
-        return {
+        var u = {
             provider: provider,
             id: profile.id || ('local_' + Date.now()),
             name: profile.name || '冒险者',
@@ -67,18 +68,25 @@
             guest: false,
             signedAt: Date.now()
         };
+        return u;
     }
 
     function continueAsGuest() {
-        Auth.currentUser = {
-            provider: 'guest', id: 'guest_local', name: '游客冒险者', guest: true, signedAt: Date.now()
+        var u = {
+            provider: 'guest',
+            id: 'guest_local',
+            name: '游客冒险者',
+            guest: true,
+            signedAt: Date.now()
         };
-        persist(Auth.currentUser);
+        Auth.currentUser = u;
+        persist(u);
         hideGate();
         notifyGame();
     }
 
     function notifyGame() {
+        // 游戏侧可监听自定义事件读取 Auth.currentUser
         try {
             document.dispatchEvent(new CustomEvent('auth:ready', { detail: Auth.currentUser }));
         } catch (e) { }
@@ -114,8 +122,8 @@
     }
 
     function bindButtons() {
-        var elList = document.querySelectorAll('[data-auth-provider]');
-        elList.forEach(function (el) {
+        var guests = document.querySelectorAll('[data-auth-provider]');
+        guests.forEach(function (el) {
             var p = el.getAttribute('data-auth-provider');
             el.addEventListener('click', function () {
                 if (p === 'guest') continueAsGuest();
@@ -126,6 +134,7 @@
 
     function boot() {
         var stored = loadStored();
+        // 已有有效身份（含游客）则直接放行，不再挡登录门
         if (stored && !stored.guest) {
             Auth.currentUser = stored;
             hideGate();
@@ -134,6 +143,7 @@
         bindButtons();
     }
 
+    // 供控制台 / 游戏调用：退出登录（回到登录门）
     Auth.signOut = function () {
         try { localStorage.removeItem(AUTH_KEY); } catch (e) { }
         Auth.currentUser = null;
